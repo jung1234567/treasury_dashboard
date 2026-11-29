@@ -34,8 +34,10 @@ jobs:
           if (!KEY) { console.error("FRED_API_KEY secret이 없습니다."); process.exit(1); }
           const IDS = ["WALCL", "WRESBAL", "WTREGEN", "RRPONTSYD", "RPONTTLD", "RPONTSYD", "MMMFFAQ027S", "BOGZ1FL663067003Q",
                        "SOFR1", "SOFR25", "SOFR75", "SOFR99", "DPSACBW027SBOG", "LTDACBW027SBOG", "DCPF3M", "DTB3", "SOFR", "EFFR", "IORB",
-                       "DGS2", "DGS10", "DGS30", "T10Y2Y", "T10Y3M", "BAMLH0A0HYM2", "BAMLC0A0CM"];
-          const LONG = new Set(["MMMFFAQ027S", "BOGZ1FL663067003Q"]);            // 분기 자료는 더 길게
+                       "DGS2", "DGS10", "DGS30", "T10Y2Y", "T10Y3M", "BAMLH0A0HYM2", "BAMLC0A0CM", "UNRATE", "UMCSENT",
+                       "DFF", "DFEDTARU", "DFEDTARL", "DFII10", "DFII5", "T10YIE", "T5YIE", "DTWEXBGS", "DTWEXAFEGS", "IRLTLT01DEM156N", "GS10", "DEXKOUS", "DEXJPUS", "DEXUSEU", "U6RATE", "ICSA",
+                       "CPIAUCSL:pc1", "CPILFESL:pc1", "PCEPI:pc1", "PCEPILFE:pc1"];   // :pc1 = 전년 대비 %
+          const LONG = new Set(["MMMFFAQ027S", "BOGZ1FL663067003Q", "UNRATE", "UMCSENT", "U6RATE", "CPIAUCSL", "CPILFESL", "PCEPI", "PCEPILFE", "IRLTLT01DEM156N", "GS10"]);            // 분기 자료는 더 길게
           const ago = (y) => { const d = new Date(); d.setFullYear(d.getFullYear() - y); return d.toISOString().slice(0, 10); };
           const api = async (path, params) => {
             const q = new URLSearchParams({ ...params, api_key: KEY, file_type: "json" });
@@ -44,13 +46,14 @@ jobs:
             return r.json();
           };
           const out = { updated: new Date().toISOString(), series: {}, errors: {} };
-          for (const id of IDS) {
+          for (const spec of IDS) {
+            const [sid, units] = spec.split(":"), id = units ? `${sid}_${units}` : sid;
             try {
-              const meta = (await api("series", { series_id: id })).seriess[0];
-              const raw = (await api("series/observations", { series_id: id, observation_start: ago(LONG.has(id) ? 6 : 2) })).observations;
+              const meta = (await api("series", { series_id: sid })).seriess[0];
+              const raw = (await api("series/observations", Object.assign({ series_id: sid, observation_start: ago(LONG.has(sid) ? 6 : 3) }, units ? { units } : {}))).observations;
               // 금액 단위는 모두 십억 달러($B)로 통일
-              const scale = /Millions/i.test(meta.units) ? 1 / 1000 : 1;
-              const unit = /Millions|Billions/i.test(meta.units) ? "$B" : meta.units;
+              const scale = !units && /Millions/i.test(meta.units) ? 1 / 1000 : 1;
+              const unit = units ? "% YoY" : /Millions|Billions/i.test(meta.units) ? "$B" : meta.units;
               const obs = raw.filter((o) => o.value !== "." && o.value !== "").map((o) => [o.date, +(Number(o.value) * scale).toFixed(4)]);
               out.series[id] = { title: meta.title, unit, freq: meta.frequency_short, last_updated: meta.last_updated, obs };
               console.log(id, obs.length, "obs, last", obs.at(-1));
